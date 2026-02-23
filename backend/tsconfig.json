@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "rootDir": "./src", // исходники в src
+    "outDir": "./dist", // компилированные файлы в dist
+
+    "module": "ESNext", // корректный ESM модуль для Node
+    "target": "ES2022", // современный JS
+    "moduleResolution": "node", // корректная резолюция модулей
+    "esModuleInterop": true, // для совместимости CommonJS пакетов (cors, pg)
+    "forceConsistentCasingInFileNames": true,
+    "strict": true,
+
+    "sourceMap": true,
+    "declaration": true,
+    "declarationMap": true,
+
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+
+    "isolatedModules": true,
+    "skipLibCheck": true
+  },
+  "include": [ "src" ]
+}
