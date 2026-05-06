@@ -1,4 +1,4 @@
-name: CI/CD Docker Build
+name: CI/CD Docker Publish
 
 on:
   push:
@@ -6,42 +6,55 @@ on:
       - main
       - master
 
-  pull_request:
-    branches:
-      - main
-      - master
+permissions:
+  contents: read
+  packages: write
 
 jobs:
-  backend-build:
+  backend-build-and-push:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build backend Docker image
+      - name: Build and push backend image
         uses: docker/build-push-action@v6
         with:
           context: ./backend
-          push: false
-          tags: gallery-backend:latest
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/gallery-backend:latest
 
-  frontend-build:
+  frontend-build-and-push:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build frontend Docker image
+      - name: Build and push frontend image
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
-          push: false
-          tags: gallery-frontend:latest
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/gallery-frontend:latest
