@@ -1,7 +1,12 @@
-name: CI/CD Docker Publish
+name: Full CI/CD Pipeline
 
 on:
   push:
+    branches:
+      - main
+      - master
+
+  pull_request:
     branches:
       - main
       - master
@@ -11,50 +16,124 @@ permissions:
   packages: write
 
 jobs:
-  backend-build-and-push:
+  full-pipeline:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Create Docker network
+        run: docker network create gallery-network
+
+      - name: Start PostgreSQL
+        run: |
+          docker run -d \
+            --name gallery-db \
+            --network gallery-network \
+            -e POSTGRES_DB=${{ secrets.DB_NAME }} \
+            -e POSTGRES_USER=${{ secrets.DB_USER }} \
+            -e POSTGRES_PASSWORD=${{ secrets.DB_PASSWORD }} \
+            -p 5433:5432 \
+            postgres:15
+
+      - name: Start GreenMail
+        run: |
+          docker run -d \
+            --name greenmail \
+            --network gallery-network \
+            -e GREENMAIL_OPTS="-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=${{ secrets.MAIL_USER }}:${{ secrets.MAIL_PASSWORD }}" \
+            -p 3025:3025 \
+            -p 3110:3110 \
+            -p 3143:3143 \
+            -p 8080:8080 \
+            greenmail/standalone
+
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: false
+          tags: gallery-backend:test
+
+      - name: Run backend container
+        run: |
+          docker run -d \
+            --name gallery-backend \
+            --network gallery-network \
+            -p 4000:4000 \
+            -e PORT=4000 \
+            -e FRONTEND_URL=${{ secrets.FRONTEND_URL }} \
+            -e DB_USER=${{ secrets.DB_USER }} \
+            -e DB_PASSWORD=${{ secrets.DB_PASSWORD }} \
+            -e DB_NAME=${{ secrets.DB_NAME }} \
+            -e DB_HOST=${{ secrets.DB_HOST }} \
+            -e DB_PORT=${{ secrets.DB_PORT }} \
+            -e MAIL_SMTP_HOST=${{ secrets.MAIL_SMTP_HOST }} \
+            -e MAIL_SMTP_PORT=${{ secrets.MAIL_SMTP_PORT }} \
+            -e MAIL_IMAP_HOST=${{ secrets.MAIL_IMAP_HOST }} \
+            -e MAIL_IMAP_PORT=${{ secrets.MAIL_IMAP_PORT }} \
+            -e MAIL_POP3_HOST=${{ secrets.MAIL_POP3_HOST }} \
+            -e MAIL_POP3_PORT=${{ secrets.MAIL_POP3_PORT }} \
+            -e MAIL_USER=${{ secrets.MAIL_USER }} \
+            -e MAIL_PASSWORD=${{ secrets.MAIL_PASSWORD }} \
+            -e MAIL_FROM=${{ secrets.MAIL_FROM }} \
+            gallery-backend:test
+
+      - name: Wait backend startup
+        run: sleep 20
+
+      - name: Test backend
+        run: curl http://localhost:4000
+
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: false
+          tags: gallery-frontend:test
+
+      - name: Run frontend container
+        run: |
+          docker run -d \
+            --name gallery-frontend \
+            --network gallery-network \
+            -p 3001:3000 \
+            -e NEXT_PUBLIC_API_URL=http://localhost:4000 \
+            -e NEXT_PUBLIC_SOCKET_URL=http://localhost:4000 \
+            gallery-frontend:test
+
+      - name: Wait frontend startup
+        run: sleep 20
+
+      - name: Test frontend
+        run: curl http://localhost:3001
+
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_TOKEN }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build and push backend image
+      - name: Push backend image
         uses: docker/build-push-action@v6
         with:
           context: ./backend
           push: true
           tags: ghcr.io/westbalance/gallery-backend:latest
 
-  frontend-build-and-push:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build and push frontend image
+      - name: Push frontend image
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
           push: true
           tags: ghcr.io/westbalance/gallery-frontend:latest
+
+      - name: Show backend logs on failure
+        if: failure()
+        run: docker logs gallery-backend
+
+      - name: Show frontend logs on failure
+        if: failure()
+        run: docker logs gallery-frontend
